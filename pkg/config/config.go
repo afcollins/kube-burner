@@ -302,6 +302,9 @@ func ParseWithUserdata(uuid string, timeout time.Duration, configFileReader, use
 	if err := validateRepeatEveryNIterations(); err != nil {
 		return configSpec, err
 	}
+	if err := validateJobIterations(); err != nil {
+		return configSpec, err
+	}
 	if err := HookBeforeWorkload(); err != nil {
 		return configSpec, err
 	}
@@ -309,9 +312,6 @@ func ParseWithUserdata(uuid string, timeout time.Duration, configFileReader, use
 		if len(job.Namespace) > 62 {
 			log.Warnf("Namespace %s length has > 62 characters, truncating it", job.Namespace)
 			configSpec.Jobs[i].Namespace = job.Namespace[:57]
-		}
-		if job.JobIterations < 1 && (job.JobType == CreationJob || job.JobType == ReadJob) {
-			log.Fatalf("Job %s has < 1 iterations", job.Name)
 		}
 		if _, ok := metricsClosing[job.MetricsClosing]; !ok {
 			log.Fatalf("Invalid value for metricsClosing: %s", job.MetricsClosing)
@@ -500,6 +500,25 @@ func validateRepeatEveryNIterations() error {
 			return fmt.Errorf("job %s: repeatEveryNIterations > 1 cannot be used with churn mode 'objects' on churnable objects. Set churn: false on objects with repeatEveryNIterations or use churn mode 'namespaces' instead",
 				job.Name)
 		}
+	}
+	return nil
+}
+
+// validateJobIterations ensures creation and read jobs have an iteration source.
+// Incremental jobs use StartIterations when it is set; otherwise they fall back to
+// JobIterations.
+func validateJobIterations() error {
+	for _, job := range configSpec.Jobs {
+		if job.JobType != CreationJob && job.JobType != ReadJob {
+			continue
+		}
+		if job.JobIterations >= 1 {
+			continue
+		}
+		if job.IncrementalLoad != nil && job.IncrementalLoad.StartIterations > 0 {
+			continue
+		}
+		return fmt.Errorf("job %s has < 1 iterations", job.Name)
 	}
 	return nil
 }
